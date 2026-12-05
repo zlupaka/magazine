@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Paid Shop · инструменты</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--card:#101011;--c2:#1a1a1c;--mute:#7d7d82;--acc:#e8e4dc}
+*{box-sizing:border-box;margin:0}
+body{background:#000;color:#fff;font-family:-apple-system,"SF Pro Display",Inter,sans-serif;padding:16px 16px 60px;max-width:560px;margin:auto}
+h1{font-size:32px;font-weight:800;letter-spacing:-1px;margin:6px 0 4px}a{color:var(--mute);font-size:15px}
+.box{background:var(--card);border-radius:24px;padding:16px;margin-top:14px}h3{font-size:17px;margin-bottom:6px}
+label{display:block;color:var(--mute);font-size:13px;font-weight:600;margin:12px 2px 6px}
+input,select,textarea{width:100%;background:var(--c2);color:#fff;border:0;border-radius:14px;padding:13px 14px;font:inherit;font-size:16px}
+textarea{min-height:110px;resize:vertical}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button{font:inherit;border:0;border-radius:999px;padding:12px 18px;font-weight:700;background:var(--c2);color:#fff}button.main{background:var(--acc);color:#000}
+.it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #222;font-size:15px}.it small{color:var(--mute);display:block}.it button{padding:8px 12px;font-size:13px}
+.hint{color:var(--mute);font-size:13px;line-height:1.4;margin-top:8px}
+body.lock:not(.ok) .box:not(#deny){display:none}#deny{display:none}body.no #deny{display:block}
+</style></head><body class="lock">
+<a href="index.html">← в магазин</a><h1>инструменты</h1>
+<div class="box" id="deny"><h3>Нет доступа</h3><p class="hint">Этот раздел открывается только админам и только из мини-приложения в Telegram.</p></div>
+<div class="box"><h3>1. Вставьте пост из Telegram</h3><textarea id="post" placeholder="Текст поста: название, цена, расцветки"></textarea><div class="row"><button class="main" id="parse">Разобрать</button></div><p class="hint">Заполнит название, цену и расцветки. Остальное проверьте ниже.</p></div>
+<div class="box"><h3 id="ft">2. Карточка товара</h3>
+<label>Название</label><input id="name"><label>Категория</label><select id="cat"></select>
+<label>Цена, ₽</label><input id="price" type="number" inputmode="numeric">
+<label>Расцветки (через запятую)</label><input id="colors">
+<label>Размеры (через запятую, пусто — без выбора)</label><input id="sizes"><div class="row"><button data-s="">Без размеров</button><button data-s="S,M,L,XL">S–XL</button><button data-s="36,37,38,39,40,41,42,43,44,45">36–45</button></div>
+<label>Сколько фото</label><input id="pc" type="number" inputmode="numeric" value="1">
+<label>Описание (необязательно)</label><textarea id="desc" style="min-height:70px"></textarea>
+<div class="row"><button class="main" id="save">Добавить в список</button><button id="clr">Очистить</button></div><p class="hint" id="msg"></p></div>
+<div class="box"><h3>3. Товары (<span id="n">0</span>)</h3><div id="list"></div></div>
+<div class="box"><h3>4. Готовый products.json</h3><textarea id="out" readonly style="min-height:150px;font-family:ui-monospace,monospace;font-size:12px"></textarea><div class="row"><button class="main" id="copy">Скопировать</button></div>
+<p class="hint">GitHub → products.json (если нет — Add file → Create new file) → карандаш → выделить всё → вставить → Commit. Фото загрузите в репозиторий (Add file → Upload files) под теми же именами, что в списке.</p></div>
+<script>
+const $=s=>document.querySelector(s);
+const tg=window.Telegram&&Telegram.WebApp; if(tg){tg.ready();tg.expand();}
+fetch('/api/me',{headers:{'X-Init-Data':(tg&&tg.initData)||''}}).then(r=>r.json()).then(j=>document.body.classList.add(j.admin?'ok':'no')).catch(()=>document.body.classList.add('no'));
+const CATS={tshirts:'Футболки',pants:'Штаны',acc:'Аксессуары',shoes:'Обувь'};
+$('#cat').innerHTML=Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+let items=[],ed=-1;
+const tr={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ы:'y',э:'e',ю:'yu',я:'ya'};
+const slug=t=>t.toLowerCase().replace(/[а-яё]/g,c=>tr[c]||'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'item';
+const list=v=>v.split(',').map(s=>s.trim()).filter(Boolean);
+const clean=s=>s.replace(/^\d+[).]\s*/,'').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu,'').trim();
+function draw(){
+  $('#n').textContent=items.length;
+  $('#list').innerHTML=items.map((p,i)=>`<div class="it"><div>${p.name}<small>${CATS[p.cat]||p.cat} · ${p.price} ₽${p.colors.length?' · '+p.colors.length+' цв.':''}${p.photos.length?' · '+p.photos.join(', '):''}</small></div><div><button data-e="${i}">изменить</button> <button data-d="${i}">×</button></div></div>`).join('')||'<p class="hint">Пока пусто</p>';
+  $('#out').value=JSON.stringify(items,null,1);
+}
+$('#parse').onclick=()=>{
+  const t=$('#post').value,L=t.split('\n').map(s=>s.trim());
+  $('#name').value=(L.find(Boolean)||'').replace(/[*_`]/g,'');
+  const m=t.match(/Цена[:\s]*([\d\s]+)/i); if(m) $('#price').value=parseInt(m[1].replace(/\s/g,''));
+  const i=L.findIndex(s=>/расцветк|цвет/i.test(s)),c=[];
+  if(i>=0) for(let j=i+1;j<L.length&&L[j]&&!/менеджер|доставк/i.test(L[j]);j++) c.push(clean(L[j]));
+  $('#colors').value=c.filter(Boolean).join(', ');
+  $('#msg').textContent='Разобрано. Проверьте поля и выберите категорию.';
+};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>$('#sizes').value=b.dataset.s);
+function clr(){ed=-1;['name','price','colors','sizes','desc'].forEach(k=>$('#'+k).value='');$('#pc').value=1;$('#ft').textContent='2. Карточка товара';}
+$('#clr').onclick=clr;
+$('#save').onclick=()=>{
+  const name=$('#name').value.trim(),price=parseInt($('#price').value);
+  if(!name||!price){$('#msg').textContent='Нужны название и цена.';return;}
+  const old=ed>=0?items[ed]:null,n=Math.max(0,parseInt($('#pc').value)||0);
+  let id=old?old.id:slug(name); if(!old) while(items.some(p=>p.id===id)) id+='-2';
+  const photos=old&&old.photos.length===n?old.photos:Array.from({length:n},(_,i)=>`${id}-${i+1}.jpg`);
+  const p={id,cat:$('#cat').value,name,price,colors:list($('#colors').value),sizes:list($('#sizes').value),photos};
+  if($('#desc').value.trim()) p.desc=$('#desc').value.trim();
+  old?items[ed]=p:items.push(p);
+  $('#msg').textContent='Добавлено. Файлы фото назовите: '+(photos.join(', ')||'фото нет');
+  clr();draw();
+};
+$('#list').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.d){items.splice(+b.dataset.d,1);draw();}
+  if(b.dataset.e){ed=+b.dataset.e;const p=items[ed];$('#name').value=p.name;$('#cat').value=p.cat;$('#price').value=p.price;$('#colors').value=p.colors.join(', ');$('#sizes').value=p.sizes.join(', ');$('#pc').value=p.photos.length;$('#desc').value=p.desc||'';$('#ft').textContent='2. Изменение товара';scrollTo(0,300);}
+};
+$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#out').value);}catch(e){$('#out').select();document.execCommand('copy');}$('#copy').textContent='Скопировано ✓';setTimeout(()=>$('#copy').textContent='Скопировать',1500);};
+fetch('products.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).then(a=>{if(Array.isArray(a))items=a;draw();}).catch(draw);
+</script></body></html>
