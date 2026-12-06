@@ -177,7 +177,8 @@ const ITEMS = {
 let P = {}, REAL = false;
 const demo = () => { P={}; CATS.forEach(c => ITEMS[c.id].forEach((n,i)=>{ const id=c.id+'-'+i; P[id]={id,cat:c.id,name:n,price:c.from+i*400,sizes:['S','M','L','XL'],colors:[],photos:[]}; })); REAL=false; };
 demo();
-const useData = a => { P={}; a.forEach(p=>{ if(p&&p.id&&p.cat) P[p.id]={sizes:[],colors:[],photos:[],...p}; }); REAL=true; };
+const useData = a => { P={}; a.forEach(p=>{ if(p&&p.id&&p.cat) P[p.id]={sizes:[],colors:[],photos:[],...p}; }); REAL=true;
+  Object.keys(cart).forEach(k=>{ if(!P[k.split('|')[0]]) delete cart[k]; }); save('cart',cart); };
 const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const catOf = id => CATS.find(c=>c.id===id);
 const pl = n => n+' '+((n%10===1&&n%100!==11)?'товар':([2,3,4].includes(n%10)&&![12,13,14].includes(n%100))?'товара':'товаров');
@@ -223,7 +224,7 @@ function renderCart(){
    + `<div class="total"><span>Итого</span><b>${price(total)}</b></div><button class="pay" id="go">Оформить заказ</button>`;
 }
 function badge(){
-  const n = Object.values(cart).reduce((a,b)=>a+b,0);
+  const n = Object.keys(cart).filter(k=>P[k.split('|')[0]]).reduce((a,k)=>a+cart[k],0);
   const b = $('#badge'); b.textContent = n; b.classList.toggle('on', n>0);
 }
 function renderAll(){ renderCats(); renderProds(); renderFavs(); renderCart(); badge();  }
@@ -326,7 +327,7 @@ function renderCheckout(){
 }
 async function mkOrder(){
   readForm();
-  const items=Object.keys(cart).map(k=>{ const [id,size,color]=k.split('|'); return {id,size,color,qty:cart[k]}; });
+  const items=Object.keys(cart).filter(k=>P[k.split('|')[0]]).map(k=>{ const [id,size,color]=k.split('|'); return {id,size,color,qty:cart[k]}; });
   const b=$('#mk'); b.disabled=true; $('#ckerr').textContent='';
   try{ const r=await fetch('/api/order',{method:'POST',headers:hdr(),body:JSON.stringify({items,...saved,method})}); const j=await r.json(); if(!r.ok) throw new Error(j.error||r.status);
     cart={}; save('cart',cart); renderCart(); badge(); order=j.order; payInfo=j.pay||{}; renderPay(); show('payv'); }
