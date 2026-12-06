@@ -12,6 +12,7 @@ input,select,textarea{width:100%;background:var(--c2);color:#fff;border:0;border
 textarea{min-height:110px;resize:vertical}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 button{font:inherit;border:0;border-radius:999px;padding:12px 18px;font-weight:700;background:var(--c2);color:#fff}button.main{background:var(--acc);color:#000}
 .it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #222;font-size:15px}.it small{color:var(--mute);display:block}.it button{padding:8px 12px;font-size:13px}
+.th{position:relative;width:72px;height:72px}.th img{width:100%;height:100%;object-fit:cover;border-radius:14px}.th b{position:absolute;top:-6px;right:-6px;background:#fff;color:#000;border-radius:50%;width:22px;height:22px;text-align:center;line-height:22px;font-size:14px}
 .hint{color:var(--mute);font-size:13px;line-height:1.4;margin-top:8px}
 body.lock:not(.ok) .box:not(#deny){display:none}#deny{display:none}body.no #deny{display:block}
 </style></head><body class="lock">
@@ -23,28 +24,46 @@ body.lock:not(.ok) .box:not(#deny){display:none}#deny{display:none}body.no #deny
 <label>Цена, ₽</label><input id="price" type="number" inputmode="numeric">
 <label>Расцветки (через запятую)</label><input id="colors">
 <label>Размеры (через запятую, пусто — без выбора)</label><input id="sizes"><div class="row"><button data-s="">Без размеров</button><button data-s="S,M,L,XL">S–XL</button><button data-s="36,37,38,39,40,41,42,43,44,45">36–45</button></div>
-<label>Сколько фото</label><input id="pc" type="number" inputmode="numeric" value="1">
+<label>Фото (первое — главное)</label><input id="pf" type="file" accept="image/*" multiple><div class="row" id="thumbs"></div>
 <label>Описание (необязательно)</label><textarea id="desc" style="min-height:70px"></textarea>
 <div class="row"><button class="main" id="save">Добавить в список</button><button id="clr">Очистить</button></div><p class="hint" id="msg"></p></div>
 <div class="box"><h3>3. Товары (<span id="n">0</span>)</h3><div id="list"></div></div>
-<div class="box"><h3>4. Готовый products.json</h3><textarea id="out" readonly style="min-height:150px;font-family:ui-monospace,monospace;font-size:12px"></textarea><div class="row"><button class="main" id="copy">Скопировать</button></div>
-<p class="hint">GitHub → products.json (если нет — Add file → Create new file) → карандаш → выделить всё → вставить → Commit. Фото загрузите в репозиторий (Add file → Upload files) под теми же именами, что в списке.</p></div>
+<div class="box"><h3>Резервная копия</h3><div class="row"><button id="copy">Скопировать JSON</button></div><p class="hint">Товары и фото хранятся на сайте. Копию можно сохранить в заметках.</p></div>
 <script>
 const $=s=>document.querySelector(s);
 const tg=window.Telegram&&Telegram.WebApp; if(tg){tg.ready();tg.expand();}
-fetch('/api/me',{headers:{'X-Init-Data':(tg&&tg.initData)||''}}).then(r=>r.json()).then(j=>document.body.classList.add(j.admin?'ok':'no')).catch(()=>document.body.classList.add('no'));
+const H={'X-Init-Data':(tg&&tg.initData)||''};
+fetch('/api/me',{headers:H}).then(r=>r.json()).then(j=>document.body.classList.add(j.admin?'ok':'no')).catch(()=>document.body.classList.add('no'));
 const CATS={tshirts:'Футболки',pants:'Штаны',acc:'Аксессуары',shoes:'Обувь'};
 $('#cat').innerHTML=Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-let items=[],ed=-1;
+let items=[],ed=-1,keep=[],news=[];
 const tr={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ы:'y',э:'e',ю:'yu',я:'ya'};
-const slug=t=>t.toLowerCase().replace(/[а-яё]/g,c=>tr[c]||'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'item';
+const slug=t=>(t.toLowerCase().replace(/[а-яё]/g,c=>tr[c]||'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'item').slice(0,40);
 const list=v=>v.split(',').map(s=>s.trim()).filter(Boolean);
 const clean=s=>s.replace(/^\d+[).]\s*/,'').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu,'').trim();
+const msg=t=>$('#msg').textContent=t;
+async function push(next){
+  const r=await fetch('/api/admin/save',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify(next)});
+  if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error||r.status);
+}
 function draw(){
   $('#n').textContent=items.length;
-  $('#list').innerHTML=items.map((p,i)=>`<div class="it"><div>${p.name}<small>${CATS[p.cat]||p.cat} · ${p.price} ₽${p.colors.length?' · '+p.colors.length+' цв.':''}${p.photos.length?' · '+p.photos.join(', '):''}</small></div><div><button data-e="${i}">изменить</button> <button data-d="${i}">×</button></div></div>`).join('')||'<p class="hint">Пока пусто</p>';
-  $('#out').value=JSON.stringify(items,null,1);
+  $('#list').innerHTML=items.map((p,i)=>`<div class="it"><div>${p.name}<small>${CATS[p.cat]||p.cat} · ${p.price} ₽${p.colors.length?' · '+p.colors.length+' цв.':''} · фото: ${p.photos.length}</small></div><div><button data-e="${i}">изменить</button> <button data-d="${i}">×</button></div></div>`).join('')||'<p class="hint">Пока пусто</p>';
 }
+function thumbs(){
+  $('#thumbs').innerHTML=keep.map((u,i)=>`<div class="th"><img src="${u}"><b data-k="${i}">×</b></div>`).join('')+news.map((f,i)=>`<div class="th"><img src="${f.url}"><b data-n="${i}">×</b></div>`).join('');
+}
+async function squeeze(file){
+  const b=await createImageBitmap(file),k=Math.min(1,1000/Math.max(b.width,b.height));
+  const c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);
+  c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(r,'image/jpeg',.82));
+}
+$('#pf').onchange=async e=>{
+  for(const f of e.target.files){const blob=await squeeze(f);news.push({blob,url:URL.createObjectURL(blob)});}
+  e.target.value='';thumbs();
+};
+$('#thumbs').onclick=e=>{const b=e.target.closest('b');if(!b)return;if(b.dataset.k!==undefined)keep.splice(+b.dataset.k,1);else news.splice(+b.dataset.n,1);thumbs();};
 $('#parse').onclick=()=>{
   const t=$('#post').value,L=t.split('\n').map(s=>s.trim());
   $('#name').value=(L.find(Boolean)||'').replace(/[*_`]/g,'');
@@ -52,28 +71,37 @@ $('#parse').onclick=()=>{
   const i=L.findIndex(s=>/расцветк|цвет/i.test(s)),c=[];
   if(i>=0) for(let j=i+1;j<L.length&&L[j]&&!/менеджер|доставк/i.test(L[j]);j++) c.push(clean(L[j]));
   $('#colors').value=c.filter(Boolean).join(', ');
-  $('#msg').textContent='Разобрано. Проверьте поля и выберите категорию.';
+  msg('Разобрано. Проверьте поля, выберите категорию и добавьте фото.');
 };
 document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>$('#sizes').value=b.dataset.s);
-function clr(){ed=-1;['name','price','colors','sizes','desc'].forEach(k=>$('#'+k).value='');$('#pc').value=1;$('#ft').textContent='2. Карточка товара';}
+function clr(){ed=-1;keep=[];news=[];['name','price','colors','sizes','desc'].forEach(k=>$('#'+k).value='');$('#ft').textContent='2. Карточка товара';thumbs();}
 $('#clr').onclick=clr;
-$('#save').onclick=()=>{
+$('#save').onclick=async()=>{
   const name=$('#name').value.trim(),price=parseInt($('#price').value);
-  if(!name||!price){$('#msg').textContent='Нужны название и цена.';return;}
-  const old=ed>=0?items[ed]:null,n=Math.max(0,parseInt($('#pc').value)||0);
-  let id=old?old.id:slug(name); if(!old) while(items.some(p=>p.id===id)) id+='-2';
-  const photos=old&&old.photos.length===n?old.photos:Array.from({length:n},(_,i)=>`${id}-${i+1}.jpg`);
-  const p={id,cat:$('#cat').value,name,price,colors:list($('#colors').value),sizes:list($('#sizes').value),photos};
-  if($('#desc').value.trim()) p.desc=$('#desc').value.trim();
-  old?items[ed]=p:items.push(p);
-  $('#msg').textContent='Добавлено. Файлы фото назовите: '+(photos.join(', ')||'фото нет');
-  clr();draw();
+  if(!name||!price){msg('Нужны название и цена.');return;}
+  const btn=$('#save');btn.disabled=true;msg('Сохраняю…');
+  try{
+    const old=ed>=0?items[ed]:null;
+    let id=old?old.id:slug(name); if(!old) while(items.some(p=>p.id===id)) id+='-2';
+    const urls=[...keep];
+    for(const f of news){
+      const n=`${id}-${Date.now().toString(36)}${urls.length}.jpg`;
+      const r=await fetch('/api/admin/photo?name='+n,{method:'POST',headers:{...H,'Content-Type':'image/jpeg'},body:f.blob});
+      const j=await r.json(); if(!r.ok) throw new Error(j.error); urls.push(j.url);
+    }
+    const p={id,cat:$('#cat').value,name,price,colors:list($('#colors').value),sizes:list($('#sizes').value),photos:urls};
+    if($('#desc').value.trim()) p.desc=$('#desc').value.trim();
+    const next=[...items]; old?next[ed]=p:next.push(p);
+    await push(next); items=next; clr(); draw(); msg('Сохранено ✓ Товар уже в каталоге (до минуты на обновление).');
+  }catch(e){msg('Ошибка: '+e.message);}
+  btn.disabled=false;
 };
-$('#list').onclick=e=>{
+$('#list').onclick=async e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.d){items.splice(+b.dataset.d,1);draw();}
-  if(b.dataset.e){ed=+b.dataset.e;const p=items[ed];$('#name').value=p.name;$('#cat').value=p.cat;$('#price').value=p.price;$('#colors').value=p.colors.join(', ');$('#sizes').value=p.sizes.join(', ');$('#pc').value=p.photos.length;$('#desc').value=p.desc||'';$('#ft').textContent='2. Изменение товара';scrollTo(0,300);}
+  if(b.dataset.d){ try{const next=items.filter((_,i)=>i!==+b.dataset.d);await push(next);items=next;draw();msg('Удалено ✓');}catch(x){msg('Ошибка: '+x.message);} }
+  if(b.dataset.e){ed=+b.dataset.e;const p=items[ed];$('#name').value=p.name;$('#cat').value=p.cat;$('#price').value=p.price;$('#colors').value=p.colors.join(', ');$('#sizes').value=p.sizes.join(', ');$('#desc').value=p.desc||'';keep=[...p.photos];news=[];thumbs();$('#ft').textContent='2. Изменение товара';scrollTo(0,300);}
 };
-$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#out').value);}catch(e){$('#out').select();document.execCommand('copy');}$('#copy').textContent='Скопировано ✓';setTimeout(()=>$('#copy').textContent='Скопировать',1500);};
-fetch('products.json',{cache:'no-store'}).then(r=>r.ok?r.json():[]).then(a=>{if(Array.isArray(a))items=a;draw();}).catch(draw);
+$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(items,null,1));$('#copy').textContent='Скопировано ✓';}catch(e){$('#copy').textContent='Не удалось';}setTimeout(()=>$('#copy').textContent='Скопировать JSON',1500);};
+const getJ=u=>fetch(u,{cache:'no-store'}).then(r=>r.ok?r.json():[]).catch(()=>[]);
+getJ('/api/products').then(a=>Array.isArray(a)&&a.length?a:getJ('products.json')).then(a=>{if(Array.isArray(a))items=a;draw();});
 </script></body></html>
