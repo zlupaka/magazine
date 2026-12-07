@@ -35,6 +35,13 @@ function annText(ids, products) {
 }
 
 const ST = { new: 'Ждёт оплаты', paid_pending: 'Проверяем оплату', paid: 'Оплачен', shipped: 'Отправлен', rejected: 'Оплата не найдена', canceled: 'Отменён' };
+const DL = { cdek: 'СДЭК', avito: 'Авито Доставка', yandex: 'Яндекс Курьер (Москва)' };
+const DEFAULT_DELIVERY = {
+  cdek: { on: true, note: 'Доставка СДЭК оплачивается по тарифу СДЭК. Если посылка крупная, выбирайте пункт выдачи вместо постамата: размер ограничен ячейкой.' },
+  avito: { on: true, note: 'Оплата товара и доставки проходит на Авито. Лимит посылки по правилам Авито: до 20 кг и 150 см по сумме сторон.' },
+  yandex: { on: true, note: 'Только по Москве. Стоимость и время менеджер согласует с вами.' }
+};
+const labelOf = o => (o.delivery === 'avito' && o.status === 'paid_pending') ? 'Оформляем на Авито' : ST[o.status];
 const ids = s => (s || '').split(',').map(x => x.trim()).filter(Boolean);
 const kvj = async (env, k, d) => JSON.parse((await env.SHOP.get(k)) || JSON.stringify(d));
 const put = (env, k, v) => env.SHOP.put(k, JSON.stringify(v));
@@ -43,7 +50,8 @@ const managers = env => (ids(env.MANAGERS).length ? ids(env.MANAGERS) : ids(env.
 const who = (req, env) => verify(req.headers.get('X-Init-Data') || '', env.BOT_TOKEN);
 const say = (env, uid, text) => tgApi(env, 'sendMessage', { chat_id: uid, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: 'Открыть магазин', web_app: { url: SHOP_URL } }]] } });
 const closeOpen = async (env, id) => put(env, 'open', (await kvj(env, 'open', [])).filter(x => Number(x) !== Number(id)));
-const orderText = o => `<b>Заказ №${o.id}</b> · ${ST[o.status]}\nСумма: ${money(o.total)} · ${o.method === 'sbp' ? 'СБП' : 'карта'}\nПолучатель: ${h(o.fio)}, ${h(o.phone)}\nАдрес: ${h(o.addr)}\nTelegram: ${o.username ? '@' + h(o.username) : 'без ника'} (id ${o.uid})\n` + o.items.map(i => `— ${h(i.name)}${i.size ? ' · ' + h(i.size) : ''}${i.color ? ' · ' + h(i.color) : ''} × ${i.qty}`).join('\n') + (o.track ? `\nТрек: ${h(o.track)}` : '');
+const orderText = o => `<b>Заказ №${o.id}</b> · ${labelOf(o)}\nСумма: ${money(o.total)} · ${o.delivery === 'avito' ? 'оплата на Авито' : o.method === 'sbp' ? 'СБП' : 'карта'}\nДоставка: ${DL[o.delivery] || 'СДЭК'}\n` + (o.fio ? `Получатель: ${h(o.fio)}\n` : '') + `Телефон: ${h(o.phone)}\n` + (o.city ? `Город: ${h(o.city)}\n` : '') + (o.addr ? `Адрес: ${h(o.addr)}\n` : '') + (o.link ? `Карточка Авито: ${h(o.link)}\n` : '') + (o.note ? `Комментарий: ${h(o.note)}\n` : '') + `Telegram: ${o.username ? '@' + h(o.username) : 'без ника'} (id ${o.uid})\n` + o.items.map(i => `— ${h(i.name)}${i.size ? ' · ' + h(i.size) : ''}${i.color ? ' · ' + h(i.color) : ''} × ${i.qty}`).join('\n') + (o.track ? `\nТрек: ${h(o.track)}` : '');
+const notifyManagers = async (env, o) => { for (const mid of managers(env)) await tgApi(env, 'sendMessage', { chat_id: mid, text: orderText(o), parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '✅ Подтвердить оплату', callback_data: 'ok:' + o.id }, { text: '❌ Отклонить', callback_data: 'no:' + o.id }]] } }); };
 // смена статуса заказа: ok (оплата принята), no (отклонить), ship (отправлен + трек)
 async function act(env, id, action, track) {
   const o = await kvj(env, 'order:' + id, null);
@@ -144,18 +152,25 @@ export default {
       let total = 0;
       for (const c of (b.items || []).slice(0, 30)) {
         const p = prods.find(x => x.id === c.id), q = Math.min(20, Math.max(1, +c.qty || 0));
-        if (!p || (p.sizes.length && !p.sizes.includes(c.size)) || (p.colors.length && !p.colors.includes(c.color))) return json({ error: 'Некоторые товары недоступны. Обновите корзину.' }, 400);
+        if (!p || p.soldout || (p.sizes.length && !p.sizes.includes(c.size)) || (p.colors.length && !p.colors.includes(c.color))) return json({ error: 'Некоторые товары недоступны. Обновите корзину.' }, 400);
         items.push({ id: p.id, name: p.name, price: p.price, size: c.size || '', color: c.color || '', qty: q }); total += p.price * q;
       }
-      const fio = String(b.fio || '').trim().slice(0, 100), phone = String(b.phone || '').trim().slice(0, 30), addr = String(b.addr || '').trim().slice(0, 200);
-      if (!items.length || fio.length < 3 || phone.length < 6 || addr.length < 3) return json({ error: 'Заполните все поля' }, 400);
+      const dm = ['cdek', 'avito', 'yandex'].includes(b.delivery) ? b.delivery : 'cdek';
+      const dcfg = { ...DEFAULT_DELIVERY, ...(await kvj(env, 'delivery', {})) };
+      if (dcfg[dm] && dcfg[dm].on === false) return json({ error: 'Этот способ доставки сейчас недоступен' }, 400);
+      const t = (v, n) => String(v || '').trim().slice(0, n);
+      const fio = t(b.fio, 100), phone = t(b.phone, 30), city = dm === 'yandex' ? 'Москва' : t(b.city, 80), addr = t(b.addr, 200), link = t(b.link, 300), note = t(b.note, 300);
+      const bad = phone.length < 6 || (dm !== 'avito' && (fio.length < 3 || addr.length < 3)) || (dm === 'cdek' && city.length < 2);
+      if (!items.length || bad) return json({ error: 'Заполните все обязательные поля' }, 400);
+      if (dm === 'avito' && !/^https?:\/\/\S*avito\S*$/i.test(link)) return json({ error: 'Вставьте ссылку на карточку товара на Авито' }, 400);
       const n = +(await env.SHOP.get('ordn') || 1000) + 1;
       await env.SHOP.put('ordn', String(n));
-      const o = { id: n, uid: user.id, username: user.username || '', items, total, fio, phone, addr, method: b.method === 'sbp' ? 'sbp' : 'card', status: 'new', created: Date.now() };
+      const o = { id: n, uid: user.id, username: user.username || '', items, total, fio, phone, city, addr, link, note, delivery: dm, method: dm === 'avito' ? 'avito' : b.method === 'sbp' ? 'sbp' : 'card', status: dm === 'avito' ? 'paid_pending' : 'new', created: Date.now() };
       await put(env, 'order:' + n, o);
       const uo = await kvj(env, 'uo:' + user.id, []); uo.push(n); await put(env, 'uo:' + user.id, uo.slice(-30));
-      const open = await kvj(env, 'open', []); open.push(n); await put(env, 'open', open);
+      if (o.status === 'new') { const open = await kvj(env, 'open', []); open.push(n); await put(env, 'open', open); }
       await env.SHOP.put('last:' + user.id, String(Date.now()));
+      if (o.status === 'paid_pending') await notifyManagers(env, o);
       return json({ order: o, pay: await kvj(env, 'pay', {}) });
     }
     if (url.pathname === '/api/order/paid' && req.method === 'POST') {
@@ -165,7 +180,7 @@ export default {
       if (!o || o.uid !== user.id) return json({ error: 'Заказ не найден' }, 404);
       if (o.status !== 'new') return json({ error: 'Заказ уже отправлен на проверку' }, 400);
       o.status = 'paid_pending'; await put(env, 'order:' + id, o); await closeOpen(env, id);
-      for (const mid of managers(env)) await tgApi(env, 'sendMessage', { chat_id: mid, text: orderText(o), parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '✅ Подтвердить оплату', callback_data: 'ok:' + id }, { text: '❌ Отклонить', callback_data: 'no:' + id }]] } });
+      await notifyManagers(env, o);
       return json({ order: o });
     }
     if (url.pathname === '/api/orders/mine') {
@@ -173,7 +188,7 @@ export default {
       if (!user || !env.SHOP) return json({ error: 'Откройте магазин из Telegram' }, 401);
       const list = (await kvj(env, 'uo:' + user.id, [])).slice(-15).reverse();
       const os = (await Promise.all(list.map(i => kvj(env, 'order:' + i, null)))).filter(Boolean);
-      return json({ orders: os.map(o => ({ id: o.id, status: o.status, label: ST[o.status], total: o.total, method: o.method, track: o.track || '' })), pay: await kvj(env, 'pay', {}) });
+      return json({ orders: os.map(o => ({ id: o.id, status: o.status, label: labelOf(o), delivery: o.delivery || 'cdek', total: o.total, method: o.method, track: o.track || '' })), pay: await kvj(env, 'pay', {}) });
     }
     // менеджеры и админы: список заказов и смена статуса
     if (url.pathname.startsWith('/api/staff/')) {
@@ -192,8 +207,10 @@ export default {
     }
 
     // публичный каталог и фото из хранилища KV
+    if (url.pathname === '/api/delivery') return json({ ...DEFAULT_DELIVERY, ...(env.SHOP ? await kvj(env, 'delivery', {}) : {}) });
     if (url.pathname === '/api/products') {
-      return new Response((env.SHOP && await env.SHOP.get('products')) || '[]', { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+      const all = env.SHOP ? JSON.parse((await env.SHOP.get('products')) || '[]') : [];
+      return json(all.filter(p => !p.hidden));
     }
     if (url.pathname.startsWith('/img/')) {
       const n = decodeURIComponent(url.pathname.slice(5));
@@ -221,7 +238,7 @@ export default {
         const list = a.filter(p => p && p.id && p.cat && p.name && +p.price > 0).map(p => ({
           id: String(p.id), cat: String(p.cat), name: String(p.name), price: +p.price,
           colors: (p.colors || []).map(String), sizes: (p.sizes || []).map(String), photos: (p.photos || []).map(String),
-          ...(p.desc ? { desc: String(p.desc) } : {})
+          ...(p.desc ? { desc: String(p.desc) } : {}), ...(p.hidden ? { hidden: true } : {}), ...(p.soldout ? { soldout: true } : {})
         }));
         const old = JSON.parse((await env.SHOP.get('products')) || '[]');
         const keep = new Set(list.flatMap(p => p.photos));
@@ -234,6 +251,15 @@ export default {
         }
         await env.SHOP.put('products', JSON.stringify(list));
         return json({ ok: true, n: list.length });
+      }
+      if (url.pathname === '/api/admin/products') return json(await kvj(env, 'products', []));
+      if (url.pathname === '/api/admin/delivery') {
+        if (req.method === 'POST') {
+          const b = await req.json(), d = {};
+          for (const k of Object.keys(DL)) d[k] = { on: !(b[k] && b[k].on === false), note: String((b[k] && b[k].note) || '').slice(0, 300) };
+          await put(env, 'delivery', d);
+        }
+        return json({ ...DEFAULT_DELIVERY, ...(await kvj(env, 'delivery', {})) });
       }
       if (url.pathname === '/api/admin/pay') {
         if (req.method === 'POST') {
