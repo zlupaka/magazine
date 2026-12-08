@@ -50,9 +50,38 @@ const managers = env => (ids(env.MANAGERS).length ? ids(env.MANAGERS) : ids(env.
 const who = (req, env) => verify(req.headers.get('X-Init-Data') || '', env.BOT_TOKEN);
 const say = (env, uid, text) => tgApi(env, 'sendMessage', { chat_id: uid, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: 'Открыть магазин', web_app: { url: SHOP_URL } }]] } });
 const closeOpen = async (env, id) => put(env, 'open', (await kvj(env, 'open', [])).filter(x => Number(x) !== Number(id)));
-const orderText = o => `<b>Заказ №${o.id}</b> · ${labelOf(o)}\nСумма: ${money(o.total)} · ${o.delivery === 'avito' ? 'оплата на Авито' : o.method === 'sbp' ? 'СБП' : 'карта'}\nДоставка: ${DL[o.delivery] || 'СДЭК'}\n` + (o.fio ? `Получатель: ${h(o.fio)}\n` : '') + `Телефон: ${h(o.phone)}\n` + (o.city ? `Город: ${h(o.city)}\n` : '') + (o.addr ? `Адрес: ${h(o.addr)}\n` : '') + (o.link ? `Карточка Авито: ${h(o.link)}\n` : '') + (o.note ? `Комментарий: ${h(o.note)}\n` : '') + `Telegram: ${o.username ? '@' + h(o.username) : 'без ника'} (id ${o.uid})\n` + o.items.map(i => `— ${h(i.name)}${i.size ? ' · ' + h(i.size) : ''}${i.color ? ' · ' + h(i.color) : ''} × ${i.qty}`).join('\n') + (o.track ? `\nТрек: ${h(o.track)}` : '');
+const orderText = o => `<b>Заказ №${o.id}</b> · ${labelOf(o)}\nСумма: ${money(o.total)}${o.promo ? ` (промокод ${h(o.promo)}, −${money(o.discount)})` : ''} · ${o.delivery === 'avito' ? 'оплата на Авито' : o.method === 'sbp' ? 'СБП' : 'карта'}\nДоставка: ${DL[o.delivery] || 'СДЭК'}\n` + (o.fio ? `Получатель: ${h(o.fio)}\n` : '') + `Телефон: ${h(o.phone)}\n` + (o.city ? `Город: ${h(o.city)}\n` : '') + (o.addr ? `Адрес: ${h(o.addr)}\n` : '') + (o.link ? `Карточка Авито: ${h(o.link)}\n` : '') + (o.note ? `Комментарий: ${h(o.note)}\n` : '') + `Telegram: ${o.username ? '@' + h(o.username) : 'без ника'} (id ${o.uid})\n` + o.items.map(i => `— ${h(i.name)}${i.size ? ' · ' + h(i.size) : ''}${i.color ? ' · ' + h(i.color) : ''} × ${i.qty}`).join('\n') + (o.track ? `\nТрек: ${h(o.track)}` : '');
 const notifyManagers = async (env, o) => { for (const mid of managers(env)) await tgApi(env, 'sendMessage', { chat_id: mid, text: orderText(o), parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: '✅ Подтвердить оплату', callback_data: 'ok:' + o.id }, { text: '❌ Отклонить', callback_data: 'no:' + o.id }]] } }); };
 // смена статуса заказа: ok (оплата принята), no (отклонить), ship (отправлен + трек)
+async function priceItems(env, raw) {
+  const prods = await kvj(env, 'products', []), items = [];
+  let total = 0;
+  for (const c of (raw || []).slice(0, 30)) {
+    const p = prods.find(x => x.id === c.id), q = Math.min(20, Math.max(1, +c.qty || 0));
+    if (!p || p.soldout || (p.sizes.length && !p.sizes.includes(c.size)) || (p.colors.length && !p.colors.includes(c.color))) return { error: 'Некоторые товары недоступны. Обновите корзину.' };
+    items.push({ id: p.id, name: p.name, price: p.price, size: c.size || '', color: c.color || '', qty: q }); total += p.price * q;
+  }
+  return { items, total };
+}
+// промокоды: проверка и учёт активаций
+async function promoCheck(env, uid, code, total) {
+  const c = String(code || '').trim().toUpperCase();
+  if (!c) return { error: 'Введите промокод' };
+  const p = (await kvj(env, 'promos', [])).find(x => x.code === c);
+  if (!p || p.status !== 'active') return { error: 'Промокод не найден' };
+  if (p.expires && Date.now() > p.expires) return { error: 'Срок промокода истёк' };
+  if (p.max && p.used >= p.max) return { error: 'Промокод закончился' };
+  if (p.perUser && await env.SHOP.get(`pu:${c}:${uid}`)) return { error: 'Вы уже использовали этот промокод' };
+  const d = p.type === 'fixed' ? p.value : Math.floor(total * p.value / 100);
+  return { code: c, discount: Math.max(0, Math.min(d, total - 1)) };
+}
+async function promoUse(env, uid, code, delta) {
+  const L = await kvj(env, 'promos', []), p = L.find(x => x.code === code);
+  if (!p) return;
+  p.used = Math.max(0, (p.used || 0) + delta);
+  await put(env, 'promos', L);
+  if (delta > 0) await env.SHOP.put(`pu:${code}:${uid}`, '1'); else await env.SHOP.delete(`pu:${code}:${uid}`);
+}
 async function act(env, id, action, track) {
   const o = await kvj(env, 'order:' + id, null);
   if (!o) return { error: 'заказ не найден' };
@@ -60,6 +89,7 @@ async function act(env, id, action, track) {
   if (action === 'ok' && early) { o.status = 'paid'; await say(env, o.uid, `Оплата заказа №${o.id} принята ✅ Готовим отправку, напишем, когда заказ уйдёт.`); }
   else if (action === 'no' && early) {
     o.status = 'rejected';
+    if (o.promo) await promoUse(env, o.uid, o.promo, -1);
     const n = +(await env.SHOP.get('rej:' + o.uid) || 0) + 1;
     await env.SHOP.put('rej:' + o.uid, String(n));
     if (n >= 3) await env.SHOP.put('ban:' + o.uid, '1');
@@ -82,7 +112,7 @@ export default {
     for (const id of open.slice(0, 40)) {
       const o = await kvj(env, 'order:' + id, null);
       if (!o || o.status !== 'new') continue;
-      if (Date.now() - o.created > 864e5) { o.status = 'canceled'; await put(env, 'order:' + id, o); await say(env, o.uid, `Заказ №${id} отменён: оплата не поступила за 24 часа.`); }
+      if (Date.now() - o.created > 864e5) { o.status = 'canceled'; if (o.promo) await promoUse(env, o.uid, o.promo, -1); await put(env, 'order:' + id, o); await say(env, o.uid, `Заказ №${id} отменён: оплата не поступила за 24 часа.`); }
       else keep.push(id);
     }
     await put(env, 'open', [...keep, ...open.slice(40)]);
@@ -148,13 +178,12 @@ export default {
       if (Date.now() - +(await env.SHOP.get('last:' + user.id) || 0) < 60000) return json({ error: 'Подождите минуту перед новым заказом' }, 429);
       const prev = await Promise.all((await kvj(env, 'uo:' + user.id, [])).slice(-5).map(i => kvj(env, 'order:' + i, null)));
       if (prev.filter(o => o && (o.status === 'new' || o.status === 'paid_pending')).length >= 2) return json({ error: 'У вас уже 2 открытых заказа' }, 429);
-      const b = await req.json(), prods = await kvj(env, 'products', []), items = [];
-      let total = 0;
-      for (const c of (b.items || []).slice(0, 30)) {
-        const p = prods.find(x => x.id === c.id), q = Math.min(20, Math.max(1, +c.qty || 0));
-        if (!p || p.soldout || (p.sizes.length && !p.sizes.includes(c.size)) || (p.colors.length && !p.colors.includes(c.color))) return json({ error: 'Некоторые товары недоступны. Обновите корзину.' }, 400);
-        items.push({ id: p.id, name: p.name, price: p.price, size: c.size || '', color: c.color || '', qty: q }); total += p.price * q;
-      }
+      const b = await req.json(), pr = await priceItems(env, b.items);
+      if (pr.error) return json({ error: pr.error }, 400);
+      const items = pr.items, subtotal = pr.total;
+      let promo = '', discount = 0;
+      if (b.promo) { const r = await promoCheck(env, user.id, b.promo, subtotal); if (r.error) return json({ error: r.error }, 400); promo = r.code; discount = r.discount; }
+      const total = subtotal - discount;
       const dm = ['cdek', 'avito', 'yandex'].includes(b.delivery) ? b.delivery : 'cdek';
       const dcfg = { ...DEFAULT_DELIVERY, ...(await kvj(env, 'delivery', {})) };
       if (dcfg[dm] && dcfg[dm].on === false) return json({ error: 'Этот способ доставки сейчас недоступен' }, 400);
@@ -165,11 +194,12 @@ export default {
       if (dm === 'avito' && !/^https?:\/\/\S*avito\S*$/i.test(link)) return json({ error: 'Вставьте ссылку на карточку товара на Авито' }, 400);
       const n = +(await env.SHOP.get('ordn') || 1000) + 1;
       await env.SHOP.put('ordn', String(n));
-      const o = { id: n, uid: user.id, username: user.username || '', items, total, fio, phone, city, addr, link, note, delivery: dm, method: dm === 'avito' ? 'avito' : b.method === 'sbp' ? 'sbp' : 'card', status: dm === 'avito' ? 'paid_pending' : 'new', created: Date.now() };
+      const o = { id: n, uid: user.id, username: user.username || '', items, subtotal, total, promo, discount, fio, phone, city, addr, link, note, delivery: dm, method: dm === 'avito' ? 'avito' : b.method === 'sbp' ? 'sbp' : 'card', status: dm === 'avito' ? 'paid_pending' : 'new', created: Date.now() };
       await put(env, 'order:' + n, o);
       const uo = await kvj(env, 'uo:' + user.id, []); uo.push(n); await put(env, 'uo:' + user.id, uo.slice(-30));
       if (o.status === 'new') { const open = await kvj(env, 'open', []); open.push(n); await put(env, 'open', open); }
       await env.SHOP.put('last:' + user.id, String(Date.now()));
+      if (promo) await promoUse(env, user.id, promo, 1);
       if (o.status === 'paid_pending') await notifyManagers(env, o);
       return json({ order: o, pay: await kvj(env, 'pay', {}) });
     }
@@ -207,6 +237,19 @@ export default {
     }
 
     // публичный каталог и фото из хранилища KV
+    if (url.pathname === '/api/config') return json({ support: env.SHOP ? ((await kvj(env, 'config', {})).support || '') : '' });
+    if (url.pathname === '/api/promos') {
+      const now = Date.now(), L = env.SHOP ? await kvj(env, 'promos', []) : [];
+      return json(L.filter(p => p.status === 'active' && p.show && (!p.expires || p.expires > now) && (!p.max || p.used < p.max)).map(p => ({ code: p.code, type: p.type, value: p.value, title: p.title, banner: p.banner, expires: p.expires || 0, left: p.max ? p.max - p.used : 0 })));
+    }
+    if (url.pathname === '/api/promo/check' && req.method === 'POST') {
+      const user = await who(req, env);
+      if (!user || !env.SHOP) return json({ error: 'Откройте магазин из Telegram' }, 401);
+      const b = await req.json(), pr = await priceItems(env, b.items);
+      if (pr.error) return json({ error: pr.error }, 400);
+      const r = await promoCheck(env, user.id, b.code, pr.total);
+      return r.error ? json({ error: r.error }, 400) : json({ code: r.code, discount: r.discount, subtotal: pr.total, total: pr.total - r.discount });
+    }
     if (url.pathname === '/api/delivery') return json({ ...DEFAULT_DELIVERY, ...(env.SHOP ? await kvj(env, 'delivery', {}) : {}) });
     if (url.pathname === '/api/products') {
       const all = env.SHOP ? JSON.parse((await env.SHOP.get('products')) || '[]') : [];
@@ -251,6 +294,29 @@ export default {
         }
         await env.SHOP.put('products', JSON.stringify(list));
         return json({ ok: true, n: list.length });
+      }
+      if (url.pathname === '/api/admin/config') {
+        if (req.method === 'POST') { const b = await req.json(); await put(env, 'config', { support: String(b.support || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40) }); }
+        return json(await kvj(env, 'config', {}));
+      }
+      if (url.pathname === '/api/admin/promos') {
+        if (req.method === 'POST') {
+          const a = await req.json(), old = await kvj(env, 'promos', []);
+          if (!Array.isArray(a) || a.length > 100) return json({ error: 'плохой список' }, 400);
+          const L = [];
+          for (const p of a) {
+            const code = String(p.code || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
+            if (code.length < 3 || L.some(x => x.code === code)) continue;
+            const type = p.type === 'fixed' ? 'fixed' : 'percent', img = String((p.banner || {}).img || '');
+            L.push({ code, type, value: Math.max(1, Math.min(type === 'percent' ? 90 : 100000, Math.floor(+p.value || 0))),
+              status: ['draft', 'active', 'stopped'].includes(p.status) ? p.status : 'draft', title: String(p.title || '').slice(0, 40),
+              banner: { style: String((p.banner || {}).style || 'mono').slice(0, 10), img: img.startsWith('/img/') ? img.slice(0, 200) : '' },
+              days: Math.max(0, Math.floor(+p.days || 0)), expires: Math.max(0, Math.floor(+p.expires || 0)), max: Math.max(0, Math.floor(+p.max || 0)),
+              perUser: !!p.perUser, show: !!p.show, used: (old.find(x => x.code === code) || {}).used || 0, created: +p.created || Date.now() });
+          }
+          await put(env, 'promos', L);
+        }
+        return json(await kvj(env, 'promos', []));
       }
       if (url.pathname === '/api/admin/products') return json(await kvj(env, 'products', []));
       if (url.pathname === '/api/admin/delivery') {
