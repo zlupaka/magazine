@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Paid Shop · инструменты</title>
+<style>
+:root{--card:#101011;--c2:#1a1a1c;--mute:#7d7d82;--acc:#e8e4dc}
+*{box-sizing:border-box;margin:0}
+body{background:#000;color:#fff;font-family:-apple-system,"SF Pro Display",Inter,sans-serif;padding:0 14px 70px;max-width:600px;margin:auto}
+.tabs{position:sticky;top:0;z-index:5;background:#000;display:flex;gap:6px;padding:10px 0;overflow-x:auto}
+.tabs button{flex:none;background:var(--card);color:var(--mute);padding:10px 16px}.tabs button.on{background:var(--acc);color:#000}
+.tabs i{font-style:normal;background:#ff4d6d;color:#fff;border-radius:9px;padding:1px 6px;font-size:11px;margin-left:6px}
+.pane{display:none}.pane.on{display:block}
+.box{background:var(--card);border-radius:22px;padding:14px;margin-top:12px}h3{font-size:17px;margin-bottom:6px}
+label{display:block;color:var(--mute);font-size:13px;font-weight:600;margin:12px 2px 6px}
+input,select,textarea{width:100%;background:var(--c2);color:#fff;border:0;border-radius:14px;padding:13px 14px;font:inherit;font-size:16px}
+textarea{min-height:90px;resize:vertical}input[type=checkbox]{width:20px;height:20px;flex:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}.row>input{flex:1;min-width:0}
+button{font:inherit;border:0;border-radius:999px;padding:10px 15px;font-weight:700;background:var(--c2);color:#fff;font-size:14px}
+button.main{background:var(--acc);color:#000}button.on{background:var(--acc);color:#000}button.warn{background:#3a1d22;color:#ff8a9a}
+.pc{display:flex;gap:12px;background:var(--card);border-radius:20px;padding:10px;margin-top:10px}
+.pi{width:76px;height:76px;border-radius:14px;background:var(--c2);flex:none;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:28px}.pi img{width:100%;height:100%;object-fit:cover}
+.pt{flex:1;min-width:0}.pt b{display:block}.pt small{color:var(--mute);display:block;margin:2px 0}.pt button{padding:7px 11px;font-size:12px}
+.hint{color:var(--mute);font-size:13px;line-height:1.4;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:8px}
+.th{background:var(--c2);border-radius:14px;padding:6px;text-align:center}.th img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}.th span{display:block;font-size:11px;color:var(--acc);height:14px}.th button{padding:4px 8px;font-size:12px}
+.ck{display:flex;align-items:center;gap:10px;color:#fff;font-size:16px;margin:8px 0}
+.it{border-top:1px solid #222;padding:10px 0;font-size:14px;line-height:1.4}.it small{color:var(--mute);display:block}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);background:#fff;color:#000;padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:9;max-width:90%}#toast.on{opacity:1;transform:translate(-50%,0)}
+body.lock:not(.ok) #app{display:none}#deny{display:none}body.no #deny{display:block}
+</style></head><body class="lock">
+<div class="box" id="deny"><h3>Нет доступа</h3><p class="hint">Этот раздел открывается только админам и только из мини-приложения в Telegram.</p></div>
+<div id="app">
+<div class="tabs" id="tabs"><button data-t="p" class="on">Товары</button><button data-t="o">Заказы<i id="ob" hidden></i></button><button data-t="m">Промо</button><button data-t="b">Рассылка</button><button data-t="s">Настройки</button></div>
+
+<section class="pane on" id="t-p">
+<div id="plist"><div class="row"><input id="q" placeholder="Поиск по названию"><button class="main" id="newp">+ Товар</button></div>
+<div class="row" id="cf"></div><div id="items"></div></div>
+<div id="pform" style="display:none">
+<div class="row"><button id="fback">‹ Назад</button><b id="ftitle" style="font-size:18px"></b></div>
+<details class="box"><summary>Импорт из поста Telegram</summary><textarea id="post" placeholder="Вставьте текст поста: название, цена, расцветки"></textarea><div class="row"><button class="main" id="parse">Разобрать</button></div></details>
+<div class="box"><label>Название</label><input id="fname"><label>Категория</label><div class="row" id="fcats"></div>
+<label>Цена, ₽</label><input id="fprice" type="number" inputmode="numeric">
+<label>Расцветки (через запятую)</label><input id="fcol">
+<label>Размеры (через запятую, пусто — без выбора)</label><input id="fsz"><div class="row"><button data-s="">Без размеров</button><button data-s="S,M,L,XL">S–XL</button><button data-s="36,37,38,39,40,41,42,43,44,45">36–45</button></div>
+<label>Фото (до 8, первое — главное)</label><input id="pf" type="file" accept="image/*" multiple><div class="grid" id="thumbs"></div>
+<label>Описание</label><textarea id="fdesc"></textarea>
+<label class="ck"><input type="checkbox" id="fsold"> Нет в наличии</label><label class="ck"><input type="checkbox" id="fhid"> Скрыть из каталога</label>
+<div class="row"><button class="main" id="fsave">Сохранить</button><button id="fcancel">Отмена</button></div></div></div>
+</section>
+
+<section class="pane" id="t-o"><div class="row" id="of"></div><div id="ords"></div></section>
+
+<section class="pane" id="t-m">
+<div id="mlist"><div class="row"><button class="main" id="newm">+ Промокод</button></div><div id="promos"></div></div>
+<div id="mform" style="display:none"><div class="row"><button id="mback">‹ Назад</button><b id="mft" style="font-size:18px"></b></div>
+<div class="box"><div id="mprev"></div>
+<label>Код</label><div class="row"><input id="mcode" placeholder="PAID10" style="text-transform:uppercase"><button id="mgen">🎲</button></div>
+<label>Тип скидки</label><div class="row" id="mtype"></div>
+<label>Размер скидки (% или ₽)</label><input id="mval" type="number" inputmode="numeric">
+<label>Срок действия, дней после выпуска (0 — без срока)</label><input id="mdays" type="number" inputmode="numeric" value="0">
+<label>Лимит активаций (0 — без лимита)</label><input id="mmax" type="number" inputmode="numeric" value="0">
+<label class="ck"><input type="checkbox" id="mone" checked> Один раз на человека</label>
+<label class="ck"><input type="checkbox" id="mshow" checked> Показывать баннер на главной</label>
+<label>Заголовок баннера (пусто — «Скидка …»)</label><input id="mbt">
+<label>Баннер: выберите стиль или загрузите своё фото</label><div class="grid" id="mstyles"></div>
+<div class="row"><input id="mimg" type="file" accept="image/*"><button id="mimgx">Убрать фото</button></div>
+<div class="row"><button class="main" id="msave">Сохранить черновик</button><button id="mcancel">Отмена</button></div>
+<p class="hint">Черновик не действует. Баннер и код заработают после кнопки «Выпустить» в списке.</p></div></div>
+</section>
+
+<section class="pane" id="t-b"><div class="box"><h3>Рассылка о пополнении</h3><p class="hint" id="qs">…</p><div class="row"><button class="main" id="ann">Разослать подписчикам</button><button id="qc">Очистить очередь</button></div><p class="hint">Новые товары попадают в очередь сами. Старый товар можно добавить кнопкой «в рассылку» в списке товаров.</p><p class="hint" id="am"></p></div></section>
+
+<section class="pane" id="t-s">
+<div class="box"><h3>Реквизиты для оплаты</h3><label>Карта: номер</label><input id="cn"><label>Карта: банк</label><input id="cb"><label>Карта: получатель</label><input id="ch"><label>СБП: телефон</label><input id="sp"><label>СБП: банк</label><input id="sb"><label>СБП: получатель</label><input id="sn"><div class="row"><button class="main" id="paysave">Сохранить реквизиты</button></div></div>
+<div class="box"><h3>Способы доставки</h3><div id="dels"></div><div class="row"><button class="main" id="delsave">Сохранить доставку</button></div><p class="hint">Заметка показывается покупателю под способом доставки. Выключенный способ в магазине не виден.</p></div>
+<div class="box"><h3>Поддержка</h3><label>Username менеджера для связи (без @)</label><input id="sup" placeholder="manager_username"><div class="row"><button class="main" id="supsave">Сохранить</button></div><p class="hint">Кнопка «Связь с менеджером» в профиле откроет чат с этим аккаунтом.</p></div>
+<div class="box"><h3>Резервная копия</h3><div class="row"><button id="copy">Скопировать JSON товаров</button></div></div>
+</section></div>
+<div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tg=(window.parent&&parent.Telegram&&parent.Telegram.WebApp)||null,H={'X-Init-Data':(tg&&tg.initData)||''};
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2400);};
+async function api(path,body){const r=await fetch(path,body===undefined?{headers:H}:{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j;}
+fetch('/api/me',{headers:H}).then(r=>r.json()).then(j=>document.body.classList.add(j.admin?'ok':'no')).catch(()=>document.body.classList.add('no'));
+const CATS={tshirts:'Футболки',pants:'Штаны',acc:'Аксессуары',shoes:'Обувь'};
+const tr={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ы:'y',э:'e',ю:'yu',я:'ya'};
+const slug=t=>(t.toLowerCase().replace(/[а-яё]/g,c=>tr[c]||'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'item').slice(0,40);
+const list=v=>v.split(',').map(s=>s.trim()).filter(Boolean);
+const clean=s=>s.replace(/^\d+[).]\s*/,'').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu,'').trim();
+let items=[],ed=-1,ph=[],cat='all',fc='acc',armed=-1;
+
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='t-'+b.dataset.t));if(b.dataset.t==='o')ordLoad();if(b.dataset.t==='b')qstate();if(b.dataset.t==='m')promoLoad();};
+
+/* ---------- товары ---------- */
+async function push(next){const r=await fetch('/api/admin/save',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify(next)});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status);}
+async function commit(next,msg){
+  try{await push(next);toast(msg||'Сохранено ✓');}
+  catch(e){if(/KV/.test(e.message))toast('Хранилище не подключено: изменение только в списке');else{toast('Ошибка: '+e.message);return false;}}
+  items=next;drawItems();return true;
+}
+function drawCf(){$('#cf').innerHTML=[['all','Все'],...Object.entries(CATS)].map(([k,v])=>`<button class="${cat===k?'on':''}" data-k="${k}">${v}</button>`).join('');}
+function drawItems(){
+  const q=$('#q').value.trim().toLowerCase();
+  const L=items.map((p,i)=>({p,i})).filter(({p})=>(cat==='all'||p.cat===cat)&&(!q||p.name.toLowerCase().includes(q)));
+  $('#items').innerHTML=L.map(({p,i})=>`<div class="pc"><div class="pi">${p.photos[0]?`<img src="${E(p.photos[0])}">`:'📦'}</div><div class="pt"><b>${E(p.name)}</b><small>${CATS[p.cat]||p.cat} · ${p.price} ₽ · фото: ${p.photos.length}${p.hidden?' · скрыт':''}${p.soldout?' · нет в наличии':''}</small><div class="row"><button data-e="${i}">изменить</button><button data-h="${i}">${p.hidden?'показать':'скрыть'}</button><button data-o="${i}">${p.soldout?'в наличии':'нет в наличии'}</button><button data-c="${i}">копия</button><button data-q="${p.id}">в рассылку</button><button class="warn" data-d="${i}">${armed===i?'точно удалить?':'×'}</button></div></div></div>`).join('')||'<p class="hint">Ничего не найдено</p>';
+}
+$('#cf').onclick=e=>{const b=e.target.closest('button');if(!b)return;cat=b.dataset.k;drawCf();drawItems();};
+$('#q').oninput=drawItems;
+$('#items').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.e!==undefined)return openForm(+d.e);
+  if(d.q){try{await api('/api/admin/queue',{ids:[d.q]});toast('Добавлено в очередь рассылки ✓');}catch(x){toast('Ошибка: '+x.message);}return;}
+  const i=+(d.h??d.o??d.c??d.d);const next=[...items];
+  if(d.h!==undefined){next[i]={...next[i],hidden:!next[i].hidden};await commit(next);}
+  else if(d.o!==undefined){next[i]={...next[i],soldout:!next[i].soldout};await commit(next);}
+  else if(d.c!==undefined){const p=items[i];let id=p.id+'-copy';while(items.some(x=>x.id===id))id+='2';next.unshift({...p,id,name:p.name+' (копия)'});await commit(next,'Копия создана');}
+  else if(d.d!==undefined){if(armed!==i){armed=i;drawItems();setTimeout(()=>{armed=-1;drawItems();},3000);return;}armed=-1;next.splice(i,1);await commit(next,'Удалено');}
+};
+/* ---------- форма товара ---------- */
+function drawFc(){$('#fcats').innerHTML=Object.entries(CATS).map(([k,v])=>`<button class="${fc===k?'on':''}" data-k="${k}">${v}</button>`).join('');}
+$('#fcats').onclick=e=>{const b=e.target.closest('button');if(b){fc=b.dataset.k;drawFc();}};
+function thumbs(){$('#thumbs').innerHTML=ph.map((f,i)=>`<div class="th"><img src="${E(f.url)}"><span>${i?'':'главное'}</span><button data-l="${i}">◀</button><button data-r="${i}">▶</button><button data-x="${i}">×</button></div>`).join('');}
+$('#thumbs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.x!==undefined)ph.splice(+d.x,1);
+  else{const i=+(d.l??d.r),j=d.l!==undefined?i-1:i+1;if(j>=0&&j<ph.length)[ph[i],ph[j]]=[ph[j],ph[i]];}
+  thumbs();};
+async function squeeze(file){const b=await createImageBitmap(file),k=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.82));}
+$('#pf').onchange=async e=>{for(const f of e.target.files){if(ph.length>=8){toast('Максимум 8 фото');break;}const blob=await squeeze(f);ph.push({blob,url:URL.createObjectURL(blob)});}e.target.value='';thumbs();};
+function openForm(i){ed=i;const p=i>=0?items[i]:{cat:'acc',name:'',price:'',colors:[],sizes:[],photos:[]};
+  $('#fname').value=p.name;fc=p.cat;$('#fprice').value=p.price;$('#fcol').value=p.colors.join(', ');$('#fsz').value=p.sizes.join(', ');$('#fdesc').value=p.desc||'';
+  $('#fsold').checked=!!p.soldout;$('#fhid').checked=!!p.hidden;ph=p.photos.map(url=>({url}));$('#post').value='';
+  $('#ftitle').textContent=i>=0?'Изменение товара':'Новый товар';drawFc();thumbs();$('#plist').style.display='none';$('#pform').style.display='block';scrollTo(0,0);}
+function closeForm(){$('#pform').style.display='none';$('#plist').style.display='block';}
+$('#newp').onclick=()=>openForm(-1);$('#fback').onclick=$('#fcancel').onclick=closeForm;
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>$('#fsz').value=b.dataset.s);
+$('#parse').onclick=()=>{const t=$('#post').value,L=t.split('\n').map(s=>s.trim());$('#fname').value=(L.find(Boolean)||'').replace(/[*_`]/g,'');
+  const m=t.match(/Цена[:\s]*([\d\s]+)/i);if(m)$('#fprice').value=parseInt(m[1].replace(/\s/g,''));
+  const i=L.findIndex(s=>/расцветк|цвет/i.test(s)),c=[];if(i>=0)for(let j=i+1;j<L.length&&L[j]&&!/менеджер|доставк/i.test(L[j]);j++)c.push(clean(L[j]));
+  $('#fcol').value=c.filter(Boolean).join(', ');toast('Разобрано, проверьте поля');};
+$('#fsave').onclick=async()=>{
+  const name=$('#fname').value.trim(),price=parseInt($('#fprice').value);
+  if(!name||!(price>0)){toast('Нужны название и цена');return;}
+  const b=$('#fsave');b.disabled=true;b.textContent='Сохраняю…';
+  try{const old=ed>=0?items[ed]:null;let id=old?old.id:slug(name);if(!old)while(items.some(p=>p.id===id))id+='-2';
+    const urls=[];for(const f of ph){if(f.blob){const n=`${id}-${Date.now().toString(36)}${urls.length}.jpg`;const r=await fetch('/api/admin/photo?name='+n,{method:'POST',headers:{...H,'Content-Type':'image/jpeg'},body:f.blob});const j=await r.json();if(!r.ok)throw new Error(j.error);urls.push(j.url);}else urls.push(f.url);}
+    const p={id,cat:fc,name,price,colors:list($('#fcol').value),sizes:list($('#fsz').value),photos:urls};
+    if($('#fdesc').value.trim())p.desc=$('#fdesc').value.trim();if($('#fsold').checked)p.soldout=true;if($('#fhid').checked)p.hidden=true;
+    const next=[...items];old?next[ed]=p:next.unshift(p);
+    if(await commit(next,'Сохранено ✓'))closeForm();
+  }catch(e){toast('Ошибка: '+e.message);}
+  b.disabled=false;b.textContent='Сохранить';};
+/* ---------- заказы ---------- */
+const OL={new:'ждёт оплаты',paid_pending:'проверка оплаты',paid:'оплачен',shipped:'отправлен',rejected:'отклонён',canceled:'отменён'},DL={cdek:'СДЭК',avito:'Авито Доставка',yandex:'Яндекс Курьер'};
+let of='paid_pending',orders=[];
+function drawOrders(){
+  const F=[['paid_pending','Проверка'],['paid','Оплачены'],['shipped','Отправлены'],['all','Все']];
+  $('#of').innerHTML=F.map(([k,v])=>`<button class="${of===k?'on':''}" data-k="${k}">${v}</button>`).join('');
+  const n=orders.filter(o=>o.status==='paid_pending').length;$('#ob').hidden=!n;$('#ob').textContent=n;
+  $('#ords').innerHTML=orders.filter(o=>of==='all'||o.status===of).map(o=>`<div class="box"><b>№${o.id} · ${o.total} ₽ · ${OL[o.status]}</b><div class="it"><small>${DL[o.delivery]||'СДЭК'}${o.method&&o.method!=='avito'?' · оплата: '+(o.method==='sbp'?'СБП':'карта'):' · оплата на Авито'}</small>${o.fio?E(o.fio)+'<br>':''}${E(o.phone)}${o.city?'<br>'+E(o.city):''}${o.addr?'<br>'+E(o.addr):''}${o.link?'<br>'+E(o.link):''}${o.note?'<br><small>'+E(o.note)+'</small>':''}${o.track?'<br>трек: '+E(o.track):''}</div><div class="it">${o.items.map(i=>E(i.name)+(i.size?' · '+E(i.size):'')+(i.color?' · '+E(i.color):'')+' × '+i.qty).join('<br>')}</div><div class="row">${(o.status==='paid_pending'||o.status==='new')?`<button class="main" data-a="ok:${o.id}">✅ Оплата пришла</button><button class="warn" data-a="no:${o.id}">❌ Отклонить</button>`:''}${o.status==='paid'?`<input id="t${o.id}" placeholder="трек-номер"><button class="main" data-a="ship:${o.id}">📦 Отправлен</button>`:''}</div></div>`).join('')||'<p class="hint">В этом списке пусто</p>';
+}
+async function ordLoad(){try{orders=(await api('/api/staff/orders')).orders;drawOrders();}catch(e){$('#ords').innerHTML='<p class="hint">'+E(e.message)+'</p>';}}
+$('#of').onclick=e=>{const b=e.target.closest('button');if(b){of=b.dataset.k;drawOrders();}};
+$('#ords').onclick=async e=>{const b=e.target.closest('button');if(!b||!b.dataset.a)return;const [a,id]=b.dataset.a.split(':'),t=$('#t'+id);
+  try{await api('/api/staff/order',{id,action:a,track:t?t.value:''});toast('Готово ✓');}catch(x){toast('Ошибка: '+x.message);return;}ordLoad();};
+/* ---------- рассылка ---------- */
+async function qstate(){try{const j=await api('/api/admin/state');$('#qs').textContent='В очереди товаров: '+j.pending+' · подписчиков: '+j.subs;}catch(e){$('#qs').textContent='Рассылка недоступна: '+e.message;}}
+$('#qc').onclick=async()=>{try{await api('/api/admin/queue',{clear:true});}catch(e){}qstate();};
+let arm=false;
+$('#ann').onclick=async()=>{const b=$('#ann');
+  if(!arm){arm=true;b.textContent='Точно разослать?';setTimeout(()=>{arm=false;b.textContent='Разослать подписчикам';},4000);return;}
+  arm=false;b.disabled=true;b.textContent='Рассылаю…';let cursor=null,first=true,sent=0;
+  try{for(;;){const j=await api('/api/admin/announce',{cursor,first});sent+=j.sent;first=false;$('#am').textContent='Отправлено: '+sent;if(!j.next)break;cursor=j.next;}$('#am').textContent='Готово ✓ Отправлено: '+sent;}
+  catch(e){$('#am').textContent='Ошибка: '+e.message+' (отправлено: '+sent+')';}
+  b.disabled=false;b.textContent='Разослать подписчикам';qstate();};
+/* ---------- настройки ---------- */
+async function payLoad(){try{const j=await api('/api/admin/pay'),c=j.card||{},s=j.sbp||{};$('#cn').value=c.num||'';$('#cb').value=c.bank||'';$('#ch').value=c.holder||'';$('#sp').value=s.phone||'';$('#sb').value=s.bank||'';$('#sn').value=s.name||'';}catch(e){}}
+$('#paysave').onclick=async()=>{try{await api('/api/admin/pay',{card:{num:$('#cn').value,bank:$('#cb').value,holder:$('#ch').value},sbp:{phone:$('#sp').value,bank:$('#sb').value,name:$('#sn').value}});toast('Реквизиты сохранены ✓');}catch(e){toast('Ошибка: '+e.message);}};
+const DN={cdek:'СДЭК',avito:'Авито Доставка',yandex:'Яндекс Курьер (Москва)'};
+async function delLoad(){try{const j=await api('/api/admin/delivery');$('#dels').innerHTML=Object.keys(DN).map(k=>`<label class="ck"><input type="checkbox" id="d_${k}" ${(j[k]||{}).on!==false?'checked':''}> ${DN[k]}</label><textarea id="n_${k}" style="min-height:70px">${E((j[k]||{}).note||'')}</textarea>`).join('');}catch(e){}}
+$('#delsave').onclick=async()=>{const b={};Object.keys(DN).forEach(k=>b[k]={on:$('#d_'+k).checked,note:$('#n_'+k).value});try{await api('/api/admin/delivery',b);toast('Доставка сохранена ✓');}catch(e){toast('Ошибка: '+e.message);}};
+$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(items,null,1));toast('Скопировано ✓');}catch(e){toast('Не удалось скопировать');}};
+/* ---------- промокоды ---------- */
+const BG={mono:'linear-gradient(135deg,#2a2a2e,#0c0c0d)',gold:'linear-gradient(135deg,#8a6a22,#2a1d08)',ice:'linear-gradient(135deg,#24507f,#0a1424)',neon:'linear-gradient(135deg,#4b25a0,#0d0620)',fire:'linear-gradient(135deg,#9a3a22,#240a06)',mint:'linear-gradient(135deg,#1f7a5c,#07201a)'};
+const bstyle=b=>b.img?`background:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),url(${E(b.img)}) center/cover`:`background:${BG[b.style]||BG.mono}`;
+const ptitle=p=>p.title||(p.type==='fixed'?'Скидка '+p.value+' ₽':'Скидка '+p.value+'%');
+const bhtml=p=>`<div style="${bstyle(p.banner)};border-radius:18px;padding:14px;min-height:88px;display:flex;flex-direction:column;justify-content:space-between"><b style="font-size:19px">${E(ptitle(p))}</b><span style="font-size:13px;opacity:.85">Промокод <b>${E(p.code||'КОД')}</b></span></div>`;
+let promos=[],mp=null,medit=-1,mimg=null;
+async function pushPromos(next){const j=await api('/api/admin/promos',next);promos=j;drawPromos();}
+async function promoLoad(){try{promos=await api('/api/admin/promos');drawPromos();}catch(e){$('#promos').innerHTML='<p class="hint">'+E(e.message)+'</p>';}}
+function drawPromos(){
+  const ST={draft:'черновик',active:'действует',stopped:'остановлен'};
+  $('#promos').innerHTML=promos.map((p,i)=>{
+    const ex=p.status==='active'&&p.expires?'до '+new Date(p.expires).toLocaleDateString('ru-RU'):(p.days?p.days+' дн. после выпуска':'без срока');
+    return `<div class="box">${bhtml(p)}<div class="it"><b>${ST[p.status]}</b> · использовано ${p.used||0}/${p.max||'∞'} · ${ex}${p.perUser?' · 1 на человека':''}${p.show?'':' · баннер скрыт'}</div><div class="row">${p.status==='active'?`<button data-m="stop:${i}">Остановить</button>`:`<button class="main" data-m="go:${i}">Выпустить</button>`}<button data-m="edit:${i}">изменить</button><button class="warn" data-m="del:${i}">×</button></div></div>`;}).join('')||'<p class="hint">Промокодов пока нет</p>';
+}
+$('#promos').onclick=async e=>{const b=e.target.closest('button');if(!b||!b.dataset.m)return;const [a,n]=b.dataset.m.split(':'),i=+n,next=promos.map(x=>({...x}));
+  try{
+    if(a==='edit')return mOpen(i);
+    if(a==='go'){const p=next[i];p.status='active';p.expires=p.days?Date.now()+p.days*864e5:0;await pushPromos(next);toast('Промокод выпущен ✓');}
+    if(a==='stop'){next[i].status='stopped';await pushPromos(next);toast('Остановлен');}
+    if(a==='del'){if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='точно удалить?';setTimeout(()=>{b.dataset.arm='';b.textContent='×';},3000);return;}next.splice(i,1);await pushPromos(next);toast('Удалено');}
+  }catch(x){toast('Ошибка: '+x.message);}};
+function mRead(){return {code:$('#mcode').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g,''),type:mp.type,value:parseInt($('#mval').value)||0,days:parseInt($('#mdays').value)||0,max:parseInt($('#mmax').value)||0,perUser:$('#mone').checked,show:$('#mshow').checked,title:$('#mbt').value.trim(),banner:mp.banner,status:mp.status,expires:mp.expires,used:mp.used,created:mp.created};}
+function mDraw(){
+  $('#mtype').innerHTML=[['percent','Процент %'],['fixed','Сумма ₽']].map(([k,v])=>`<button class="${mp.type===k?'on':''}" data-k="${k}">${v}</button>`).join('');
+  $('#mstyles').innerHTML=Object.keys(BG).map(k=>`<button data-b="${k}" style="background:${BG[k]};height:46px;border-radius:12px;${!mp.banner.img&&mp.banner.style===k?'outline:2px solid #e8e4dc':''}"></button>`).join('');
+  $('#mprev').innerHTML=bhtml({...mRead(),code:$('#mcode').value.trim().toUpperCase()||'КОД'});
+}
+function mOpen(i){medit=i;mimg=null;const p=i>=0?promos[i]:{type:'percent',banner:{style:'mono',img:''},status:'draft',expires:0,used:0,created:Date.now()};
+  mp={type:p.type,banner:{...p.banner},status:p.status,expires:p.expires,used:p.used||0,created:p.created};
+  $('#mcode').value=p.code||'';$('#mval').value=p.value||'';$('#mdays').value=p.days||0;$('#mmax').value=p.max||0;$('#mone').checked=i<0?true:!!p.perUser;$('#mshow').checked=i<0?true:!!p.show;$('#mbt').value=p.title||'';
+  $('#mft').textContent=i>=0?'Изменение промокода':'Новый промокод';mDraw();$('#mlist').style.display='none';$('#mform').style.display='block';scrollTo(0,0);}
+function mClose(){$('#mform').style.display='none';$('#mlist').style.display='block';}
+$('#newm').onclick=()=>mOpen(-1);$('#mback').onclick=$('#mcancel').onclick=mClose;
+$('#mgen').onclick=()=>{$('#mcode').value='PAID'+Math.floor(10+Math.random()*90)+String.fromCharCode(65+Math.floor(Math.random()*26));mDraw();};
+$('#mtype').onclick=e=>{const b=e.target.closest('button');if(b){mp.type=b.dataset.k;mDraw();}};
+$('#mstyles').onclick=e=>{const b=e.target.closest('button');if(b){mp.banner={style:b.dataset.b,img:''};mimg=null;mDraw();}};
+$('#mform').oninput=mDraw;
+$('#mimg').onchange=async e=>{const f=e.target.files[0];if(!f)return;mimg=await squeeze(f);mp.banner={style:mp.banner.style,img:URL.createObjectURL(mimg)};e.target.value='';mDraw();};
+$('#mimgx').onclick=()=>{mimg=null;mp.banner={style:mp.banner.style||'mono',img:''};mDraw();};
+$('#msave').onclick=async()=>{
+  const p=mRead();if(p.code.length<3){toast('Код: минимум 3 символа');return;}if(!(p.value>0)||(p.type==='percent'&&p.value>90)){toast('Скидка: 1–90 % или сумма в ₽');return;}
+  if(promos.some((x,i)=>x.code===p.code&&i!==medit)){toast('Такой код уже есть');return;}
+  const b=$('#msave');b.disabled=true;
+  try{if(mimg){const n=`promo-${p.code.toLowerCase().replace(/[^a-z0-9-]/g,'')}-${Date.now().toString(36)}.jpg`;const r=await fetch('/api/admin/photo?name='+n,{method:'POST',headers:{...H,'Content-Type':'image/jpeg'},body:mimg});const j=await r.json();if(!r.ok)throw new Error(j.error);p.banner={style:p.banner.style,img:j.url};}
+    const next=promos.map(x=>({...x}));medit>=0?next[medit]={...next[medit],...p}:next.unshift(p);
+    await pushPromos(next);toast('Сохранено ✓');mClose();}
+  catch(e){toast('Ошибка: '+e.message);}b.disabled=false;};
+async function supLoad(){try{$('#sup').value=(await api('/api/admin/config')).support||'';}catch(e){}}
+$('#supsave').onclick=async()=>{try{await api('/api/admin/config',{support:$('#sup').value});toast('Поддержка сохранена ✓');}catch(e){toast('Ошибка: '+e.message);}};
+/* ---------- старт ---------- */
+drawCf();
+api('/api/admin/products').catch(()=>[]).then(a=>{items=Array.isArray(a)?a:[];drawItems();});
+ordLoad();payLoad();delLoad();qstate();supLoad();
+</script></body></html>
